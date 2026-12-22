@@ -56,7 +56,7 @@ body.open{padding:0}
 <div class="err" id="err" role="alert"></div></form>
 <iframe id="view" title="Четыре дороги"></iframe>
 <script>
-const SALT="HT4ciVazdgrZMkzPFOR8og==",IV="GNPgnnZF3HUUt0yb",ITER=600000,SIZE=41000400,K='sila-roda-key:'+location.pathname,CN='sila-roda:'+location.pathname;let CTP=null,GOT=0,FAIL=false;
+const SALT="HT4ciVazdgrZMkzPFOR8og==",IV="/WTjev06TlwLs4sJ",ITER=600000,SIZE=41359979,K='sila-roda-key:'+location.pathname,CN='sila-roda:'+location.pathname;let CTP=null,GOT=0,FAIL=false;
 const $=i=>document.getElementById(i);
 const mb=x=>(x/1e6).toFixed(1).replace('.',',');
 function prog(){const p=Math.min(99,Math.floor(GOT*100/SIZE));$('st').innerHTML='Загружаю книгу: '+p+'% ('+mb(GOT)+' из '+mb(SIZE)+' МБ)<div class="bar"><i style="width:'+p+'%"></i></div>'}
