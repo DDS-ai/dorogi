@@ -56,23 +56,43 @@ body.open{padding:0}
 <div class="err" id="err" role="alert"></div></form>
 <iframe id="view" title="Четыре дороги"></iframe>
 <script>
-const SALT="HT4ciVazdgrZMkzPFOR8og==",IV="MdGioTPEEXIiF62V",ITER=600000,SIZE=41941301,K='sila-roda-key:'+location.pathname,CN='sila-roda:'+location.pathname;let CTP=null,GOT=0,FAIL=false;
+const SALT="HT4ciVazdgrZMkzPFOR8og==",IV="XCE0BxZzm1UGnZpH",ITER=600000,SIZE=41941301,HASH="UBkcveFr5i88xQOMpYfFLNw1lmrM5UZAFUTzrREsiD4=",DIR=location.pathname.replace(/index\.html$/,''),K='sila-roda-key:'+DIR,CN='sila-roda:'+DIR;let CTP=null,GOT=0,FAIL=false;
 const $=i=>document.getElementById(i);
 const mb=x=>(x/1e6).toFixed(1).replace('.',',');
 function prog(){const p=Math.min(99,Math.floor(GOT*100/SIZE));$('st').innerHTML='Загружаю книгу: '+p+'% ('+mb(GOT)+' из '+mb(SIZE)+' МБ)<div class="bar"><i style="width:'+p+'%"></i></div>'}
 const CU='kniga.bin?v='+SIZE+'-'+encodeURIComponent(IV);
-async function cGet(){try{if(!window.caches)return null;const r=await (await caches.open(CN)).match(CU);return r?await r.arrayBuffer():null}catch(e){return null}}
-async function cPut(u){try{if(!window.caches)return;const c=await caches.open(CN);for(const k of await c.keys())await c.delete(k);await c.put(CU,new Response(new Blob([u])))}catch(e){}}
+/* 28.12.2026 (Дмитрий: «каждый раз идет новая загрузка»): книга качается частями, каждая сразу ложится на устройство —
+   закрыли или обновили страницу посреди загрузки, в следующий раз она продолжится. Новая выкладка (другой IV) качается заново. */
+const PART=2097152,NP=Math.ceil(SIZE/PART),pu=i=>CU+'&p='+i,pl=i=>Math.min(PART,SIZE-i*PART);
+async function box(){try{return window.caches?await caches.open(CN):null}catch(e){return null}}
+async function put(c,i,u){try{if(c)await c.put(pu(i),new Response(new Blob([u])))}catch(e){}}
+async function whole(out){ /* сервер не отдаёт частями — одним потоком */
+  GOT=0;const r=await fetch('kniga.bin',{cache:'no-cache'});if(!r.ok)throw new Error('http '+r.status);
+  const add=u=>{if(GOT+u.length>SIZE)throw new Error('size');out.set(u,GOT);GOT+=u.length};
+  if(!r.body||!r.body.getReader){add(new Uint8Array(await r.arrayBuffer()));return}
+  const rd=r.body.getReader();let t=0;for(;;){const c=await rd.read();if(c.done)break;add(c.value);if(Date.now()-t>150){t=Date.now();prog()}}}
+async function sound(out){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',out));return btoa(String.fromCharCode(...h))===HASH}
 function getCT(){if(CTP)return CTP;FAIL=false;GOT=0;
-  CTP=(async()=>{const hit=await cGet();if(hit&&hit.byteLength===SIZE){$('st').textContent='Открываю книгу…';return hit}
-    const r=await fetch('kniga.bin',{cache:'no-cache'});if(!r.ok)throw new Error('http '+r.status);
-    if(!r.body||!r.body.getReader){const x=await r.arrayBuffer();GOT=x.byteLength;return x}
-    const rd=r.body.getReader(),parts=[];let t=0;
-    for(;;){const c=await rd.read();if(c.done)break;parts.push(c.value);GOT+=c.value.length;if(Date.now()-t>150){t=Date.now();prog()}}
-    const out=new Uint8Array(GOT);let o=0;for(const q of parts){out.set(q,o);o+=q.length}
-    $('st').textContent='Книга загружена.';cPut(out);return out.buffer})();
-  CTP.catch(()=>{CTP=null;FAIL=true;$('st').textContent=''});return CTP}
-const NET='Книга не загрузилась: прервался интернет. Нажмите «Открыть книгу» ещё раз.';
+  CTP=(async()=>{const c=await box(),out=new Uint8Array(SIZE),need=[];
+    if(c)try{const ok=new URL(CU,location.href).href;for(const k of await c.keys())if(!k.url.startsWith(ok+'&p='))await c.delete(k)}catch(e){} /* прежние версии */
+    for(let i=0;i<NP;i++){let u=null;try{const m=c&&await c.match(pu(i));if(m)u=new Uint8Array(await m.arrayBuffer())}catch(e){}
+      if(u&&u.length===pl(i)){out.set(u,i*PART);GOT+=u.length}else need.push(i)}
+    if(!need.length)$('st').textContent='Открываю книгу…';
+    else{prog();let flat=false;
+      const one=async i=>{const a=i*PART;for(let n=0;;n++){try{
+            const r=await fetch('kniga.bin?v='+encodeURIComponent(IV),{headers:{Range:'bytes='+a+'-'+(a+pl(i)-1)},cache:'no-store'});
+            if(r.status===200){flat=true;if(r.body&&r.body.cancel)r.body.cancel().catch(()=>{});return}
+            if(r.status!==206)throw new Error('http '+r.status);
+            const u=new Uint8Array(await r.arrayBuffer());if(u.length!==pl(i))throw new Error('size');
+            out.set(u,a);GOT+=u.length;prog();await put(c,i,u);return}catch(e){if(n>=2)throw e;await new Promise(z=>setTimeout(z,700*(n+1)))}}};
+      const q=[...need],run=async()=>{while(q.length&&!flat)await one(q.shift())};
+      await one(q.shift());if(!flat)await Promise.all([run(),run(),run()]);
+      if(flat){await whole(out);if(await sound(out))for(let i=0;i<NP;i++)await put(c,i,out.slice(i*PART,i*PART+pl(i)))}}
+    if(!await sound(out)){try{await caches.delete(CN)}catch(e){}const e=new Error('hash');e.old=1;throw e}
+    if(need.length)$('st').textContent='Книга загружена.';return out.buffer})();
+  CTP.catch(e=>{CTP=null;FAIL=true;NET=e&&e.old?OLD:LOST;$('st').textContent=''});return CTP}
+const OLD='Книга только что обновилась. Обновите страницу через несколько минут.';
+const LOST='Книга не загрузилась: прервался интернет. Нажмите «Открыть книгу» ещё раз — загрузка продолжится.';let NET=LOST;
 const u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const L2C={};"qwertyuiop[]asdfghjkl;'zxcvbnm,.`".split('').forEach((c,i)=>L2C[c]="йцукенгшщзхъфывапролджэячсмитьбюё"[i]);
 const norm=s=>s.trim().toLowerCase().split('').map(c=>L2C[c]||c).join('');
